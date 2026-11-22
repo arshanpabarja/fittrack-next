@@ -3,6 +3,7 @@ import time
 import uuid
 import sys
 import threading
+import logging
 from pathlib import Path
 
 from app.domain.models import PaymentReceipt
@@ -19,6 +20,13 @@ class FakePosTerminal:
             return PaymentReceipt(False, amount, "", "پرداخت آزمایشی ناموفق بود.")
         reference = f"TEST-{uuid.uuid4().hex[:12].upper()}"
         return PaymentReceipt(True, amount, reference, "پرداخت آزمایشی موفق بود.")
+
+    @property
+    def has_uncertain_outcome(self):
+        return False
+
+    def resolve_uncertain(self):
+        return True
 
 
 def _load_pcpos():
@@ -49,6 +57,17 @@ class RealPosTerminal:
         self._uncertain = False
         self._pending_terminal = None
 
+    @property
+    def has_uncertain_outcome(self):
+        return self._uncertain
+
+    def resolve_uncertain(self):
+        """Unlock the terminal only after a manager reconciles the bank receipt."""
+        with self._lock:
+            self._uncertain = False
+            self._pending_terminal = None
+        return True
+
     def charge(self, amount):
         try:
             parsed = int(amount)
@@ -60,6 +79,8 @@ class RealPosTerminal:
         if not self._lock.acquire(blocking=False):
             return PaymentReceipt(False, amount, "", "کارتخوان مشغول پرداخت دیگری است؛ منتظر بمانید.")
         sent = False
+        stage = "not_sent"
+        started_at = time.monotonic()
         try:
             if self._uncertain:
                 return self._unknown(amount)
@@ -71,11 +92,17 @@ class RealPosTerminal:
                 terminal.ConnectionType = pcpos.cnType.LAN
                 terminal.Amount = str(amount * 10)
             except Exception as exc:
+                logging.getLogger(__name__).exception(
+                    "POS initialization failed host=%s port=%s amount=%s error_type=%s",
+                    self.host, self.port, amount, type(exc).__name__,
+                )
                 return PaymentReceipt(False, amount, "", f"درایور کارتخوان آماده نیست: {exc}")
             self._pending_terminal = terminal
             sent = True
             deadline = time.monotonic() + self.timeout
+            stage = "send_transaction"
             terminal.send_transaction()
+            stage = "read_response"
             while time.monotonic() < deadline:
                 response = terminal.Response
                 if response is not None:
@@ -90,25 +117,37 @@ class RealPosTerminal:
                             reference = _response_value(response.GetTrxnRRN())
                             if not reference:
                                 self._uncertain = True
+                                logging.getLogger(__name__).error(
+                                    "POS approved without RRN host=%s port=%s amount=%s",
+                                    self.host, self.port, amount,
+                                )
                                 return self._unknown(amount)
                             self._pending_terminal = None
                             return PaymentReceipt(True, amount, reference, f"پرداخت موفق؛ شماره پیگیری: {reference}")
                         self._pending_terminal = None
                         return PaymentReceipt(False, amount, "", f"پرداخت ناموفق؛ کد کارتخوان: {code}")
                 time.sleep(0.25)
-            # The terminal's payment window has ended without a response. This
-            # attempt is finished, so a new click must create a fresh terminal
-            # transaction instead of keeping every later payment blocked.
+            # Once a transaction was sent, a timeout is not proof of failure.
+            # The bank may have charged the card while the LAN response was lost.
             self._pending_terminal = None
-            return PaymentReceipt(
-                False,
-                amount,
-                "",
-                "مهلت پرداخت روی کارتخوان تمام شد؛ برای پرداخت دوباره تلاش کنید.",
+            self._uncertain = True
+            logging.getLogger(__name__).error(
+                "POS response timed out host=%s port=%s amount=%s timeout=%s",
+                self.host, self.port, amount, self.timeout,
             )
-        except Exception:
+            return self._unknown(amount)
+        except Exception as exc:
             # A send/read failure can happen after the bank has charged the card.
             self._uncertain = sent
+            logging.getLogger(__name__).exception(
+                "POS outcome uncertain stage=%s host=%s port=%s amount=%s elapsed_ms=%s error_type=%s",
+                stage,
+                self.host,
+                self.port,
+                amount,
+                int((time.monotonic() - started_at) * 1000),
+                type(exc).__name__,
+            )
             return self._unknown(amount)
         finally:
             self._lock.release()
@@ -118,7 +157,8 @@ class RealPosTerminal:
             False, amount, "",
             "نتیجه پرداخت کارتخوان مشخص نیست. برای جلوگیری از برداشت دوباره، "
             "ابتدا رسید دستگاه و وضعیت بانکی را بررسی کنید. "
-            "پرداخت جدید تا بررسی و اجرای دوباره برنامه مسدود است.",
+            "پرداخت جدید تا تعیین تکلیف مدیر مسدود است.",
+            uncertain=True,
         )
 
 

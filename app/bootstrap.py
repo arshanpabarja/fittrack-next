@@ -35,6 +35,7 @@ from app.services.cloud_sync import CloudSyncService
 from app.services.audit import AuditService
 from app.services.telemetry import TelemetryService
 from app.services.updater import UpdateService
+from app.services.payment_recovery import PaymentRecoveryService
 from app.ui.main_window import MainWindow, Services
 from app.ui.activation import ensure_activation
 
@@ -96,7 +97,31 @@ def build_services(settings, telemetry_repository=None):
         api,
         audit_service,
     )
-    member_service.recover_incomplete_renewals()
+    enrollment_service = EnrollmentService(
+        api,
+        workflows,
+        members_repository,
+        pos_terminal,
+        cloud_sync=cloud_sync,
+        payment_repository=membership_repository,
+        audit=audit_service,
+    )
+    walk_in_service = WalkInSignupService(
+        settings.data_dir / "plans.json",
+        members_repository,
+        pos_terminal,
+        membership_repository,
+        audit_service,
+    )
+    payment_recovery = PaymentRecoveryService(
+        membership_repository,
+        pos_terminal,
+        member_service,
+        walk_in_service,
+        enrollment_service,
+        audit_service,
+    )
+    payment_recovery.recover_approved()
     return Services(
         dashboard=DashboardService(
             settings.members_database,
@@ -107,13 +132,7 @@ def build_services(settings, telemetry_repository=None):
         members=member_service,
         auth=AuthService(ManagerRepository(settings.manager_database), audit_service),
         pending=PendingApplicationsService(api),
-        enrollment=EnrollmentService(
-            api,
-            workflows,
-            members_repository,
-            pos_terminal,
-            cloud_sync=cloud_sync,
-        ),
+        enrollment=enrollment_service,
         attendance=AttendanceService(
             FaceIndex(members_repository, threshold=float(runtime["face_threshold"])),
             attendance_repository,
@@ -124,11 +143,8 @@ def build_services(settings, telemetry_repository=None):
         reports=ReportsService(attendance_repository),
         preferences=preferences_service,
         coaches=CoachesService(api, audit_service),
-        walk_in=WalkInSignupService(
-            settings.data_dir / "plans.json",
-            members_repository,
-            pos_terminal,
-        ),
+        walk_in=walk_in_service,
+        payment_recovery=payment_recovery,
         plans=plans_service,
         audit=audit_service,
         camera_indices=camera_indices,

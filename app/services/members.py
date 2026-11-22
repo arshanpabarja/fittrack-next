@@ -99,6 +99,16 @@ class MemberService:
                 f"این پلن باید بیشتر از {carried} جلسه داشته باشد تا جلسات مهلت از آن کسر شود."
             )
         amount = max(0, int(amount or 0))
+        if getattr(self.pos_terminal, "has_uncertain_outcome", False) is True:
+            raise ValidationError(
+                "یک پرداخت قبلی هنوز نامشخص است. ابتدا مدیر باید آن را در بخش "
+                "«پرداخت‌های ناقص» تعیین تکلیف کند."
+            )
+        if self.membership_repository.active_renewal_transaction(member.id):
+            raise ValidationError(
+                "برای این عضو یک تمدید ناقص وجود دارد. ابتدا آن را از بخش "
+                "«پرداخت‌های ناقص» بررسی کنید."
+            )
         now = jalali_now()
         grace_started_at = self.membership_repository.grace_started_at(member.id)
         membership_started_at = (
@@ -127,9 +137,14 @@ class MemberService:
                 )
             raise
         if not receipt.success:
-            self.membership_repository.mark_payment_failed(
-                transaction_id, receipt.message
-            )
+            if receipt.uncertain:
+                self.membership_repository.record_pending_error(
+                    transaction_id, receipt.message
+                )
+            else:
+                self.membership_repository.mark_payment_failed(
+                    transaction_id, receipt.message
+                )
             raise ValidationError(receipt.message)
         self.membership_repository.record_emergency_receipt(
             transaction_id,

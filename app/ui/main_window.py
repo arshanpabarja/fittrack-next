@@ -137,7 +137,7 @@ class MainWindow(QMainWindow):
         self._register("audit", ManagerAuditPage(self.services.audit, self.pool))
         self._register(
             "recovery",
-            RenewalRecoveryPage(self.services.members, self.pool),
+            RenewalRecoveryPage(self.services.payment_recovery, self.pool),
         )
         self._register(
             "updates",
@@ -277,7 +277,7 @@ class MainWindow(QMainWindow):
 
 
 class Services:
-    def __init__(self, *, dashboard, members, auth, pending, enrollment, attendance, reports, preferences, coaches, walk_in, plans, audit, camera_indices, cloud_sync=None, telemetry=None, updater=None):
+    def __init__(self, *, dashboard, members, auth, pending, enrollment, attendance, reports, preferences, coaches, walk_in, payment_recovery, plans, audit, camera_indices, cloud_sync=None, telemetry=None, updater=None):
         self.cloud_sync = cloud_sync
         self.telemetry = telemetry
         self.updater = updater
@@ -291,6 +291,7 @@ class Services:
         self.preferences = preferences
         self.coaches = coaches
         self.walk_in = walk_in
+        self.payment_recovery = payment_recovery
         self.plans = plans
         self.audit = audit
         self.camera_indices = camera_indices

@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 from app.data.enrollments import EnrollmentRepository
 from app.data.members import MembersRepository
+from app.data.memberships import MembershipRepository
 from app.domain.models import MembershipApplication, PaymentReceipt
 from app.domain.errors import FitTrackError
 from app.services.enrollment import EnrollmentService
@@ -41,6 +42,7 @@ class EnrollmentTests(unittest.TestCase):
             connection.execute(MEMBERS_SCHEMA)
             connection.commit()
         self.workflows = EnrollmentRepository(root / "state.db")
+        self.payments = MembershipRepository(root / "state.db")
         self.members = MembersRepository(self.members_path)
         self.application = MembershipApplication(
             id=17,
@@ -62,7 +64,13 @@ class EnrollmentTests(unittest.TestCase):
         self.temp.cleanup()
 
     def _service(self, api):
-        return EnrollmentService(api, self.workflows, self.members, StubPos())
+        return EnrollmentService(
+            api,
+            self.workflows,
+            self.members,
+            StubPos(),
+            payment_repository=self.payments,
+        )
 
     def _prepare(self, service):
         service.start(self.application)
@@ -120,7 +128,14 @@ class EnrollmentTests(unittest.TestCase):
     def test_cloud_outage_keeps_local_member_and_payment_for_retry(self):
         cloud = Mock()
         cloud.run.side_effect = TimeoutError('offline')
-        service = EnrollmentService(StubApi(), self.workflows, self.members, StubPos(), cloud_sync=cloud)
+        service = EnrollmentService(
+            StubApi(),
+            self.workflows,
+            self.members,
+            StubPos(),
+            cloud_sync=cloud,
+            payment_repository=self.payments,
+        )
         self._prepare(service)
         member_id = service.complete(self.application, {'gender': 'زن'})
         self.assertEqual(self.workflows.get(17).status, 'member_created')

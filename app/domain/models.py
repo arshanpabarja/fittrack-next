@@ -107,6 +107,7 @@ class PaymentReceipt:
     amount: int
     reference: str
     message: str
+    uncertain: bool = False
 
 
 @dataclass(frozen=True)

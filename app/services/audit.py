@@ -17,6 +17,10 @@ ACTION_LABELS = {
     "coach_update": "ویرایش حساب مربی",
     "desktop_update": "آپدیت برنامه",
     "renewal_recovery": "بازیابی تمدید",
+    "walk_in_payment_recovery": "بازیابی پرداخت ثبت‌نام حضوری",
+    "enrollment_payment_recovery": "بازیابی پرداخت پذیرش آنلاین",
+    "pos_payment_confirmed": "تأیید پرداخت نامشخص",
+    "pos_payment_cancelled": "لغو پرداخت نامشخص",
 }
 
 

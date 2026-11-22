@@ -52,6 +52,7 @@ class ExpiryTests(unittest.TestCase):
             repository, history, pos = Mock(), Mock(), Mock()
             repository.get.return_value = self.member(used)
             history.grace_started_at.return_value = "1405-06-20 10:00:00"
+            history.active_renewal_transaction.return_value = None
             pos.charge.return_value = PaymentReceipt(True, 100, "123", "ok")
             result = MemberService(repository, history, pos).renew_member(1, "پلن ۱۲ جلسه", 100)
             self.assertEqual(result.membership_started_at, "1405-06-20 10:00:00" if expected_carried else "1405-07-01 10:00:00")

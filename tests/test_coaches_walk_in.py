@@ -6,6 +6,7 @@ from contextlib import closing
 from pathlib import Path
 
 from app.data.members import MembersRepository
+from app.data.memberships import MembershipRepository
 from app.domain.models import CoachAccount, PaymentReceipt, SignupPlan
 from app.services.coaches import CoachesService
 from app.services.members import MemberService
@@ -40,6 +41,7 @@ class CoachesAndWalkInTests(unittest.TestCase):
             )
             connection.commit()
         self.members = MembersRepository(self.members_path)
+        self.payments = MembershipRepository(self.root / "state.db")
 
     def tearDown(self):
         self.temp.cleanup()
@@ -85,7 +87,9 @@ class CoachesAndWalkInTests(unittest.TestCase):
             }, ensure_ascii=False),
             encoding="utf-8",
         )
-        service = WalkInSignupService(plans_path, self.members, SuccessfulPos())
+        service = WalkInSignupService(
+            plans_path, self.members, SuccessfulPos(), self.payments
+        )
         plan = service.list_plans()[0]
         result = service.register(
             {

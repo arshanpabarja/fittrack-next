@@ -45,17 +45,23 @@ class PosTests(unittest.TestCase):
         with patch("app.integrations.pos.time.sleep"):
             self.assertTrue(pos.charge(100).success)
 
-    def test_timeout_allows_a_fresh_transaction(self):
+    def test_timeout_requires_manager_reconciliation_before_retry(self):
         pos, terminal, _, factory = self.terminal()
         terminal.Response = None
         with patch("app.integrations.pos.time.monotonic", side_effect=[0, 0, 61]), patch("app.integrations.pos.time.sleep"):
             receipt = pos.charge(100)
         self.assertFalse(receipt.success)
-        self.assertIn("مهلت پرداخت", receipt.message)
+        self.assertTrue(receipt.uncertain)
+        self.assertTrue(pos.has_uncertain_outcome)
 
         terminal.Response = Mock()
         terminal.Response.GetTrxnResp.return_value = "RS = 00"
         terminal.Response.GetTrxnRRN.return_value = "RN = 812770823735"
+        blocked = pos.charge(100)
+        self.assertTrue(blocked.uncertain)
+        self.assertEqual(factory.call_count, 1)
+
+        pos.resolve_uncertain()
         retry = pos.charge(100)
 
         self.assertTrue(retry.success)
@@ -66,14 +72,17 @@ class PosTests(unittest.TestCase):
     def test_send_exception_blocks_resubmission(self):
         pos, terminal, _, factory = self.terminal()
         terminal.send_transaction.side_effect = RuntimeError("connection lost")
-        self.assertFalse(pos.charge(100).success)
-        self.assertFalse(pos.charge(100).success)
+        first = pos.charge(100)
+        second = pos.charge(100)
+        self.assertFalse(first.success)
+        self.assertTrue(first.uncertain)
+        self.assertTrue(second.uncertain)
         factory.assert_called_once_with()
 
     def test_success_without_rrn_requires_reconciliation(self):
         pos, _, _, factory = self.terminal(reference="RN = ")
-        self.assertFalse(pos.charge(100).success)
-        self.assertFalse(pos.charge(100).success)
+        self.assertTrue(pos.charge(100).uncertain)
+        self.assertTrue(pos.charge(100).uncertain)
         factory.assert_called_once_with()
 
     def test_missing_driver_does_not_fall_back_to_fake(self):
