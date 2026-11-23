@@ -2,6 +2,7 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
 from app.services.dashboard import DashboardService
@@ -22,7 +23,8 @@ class DashboardServiceTests(unittest.TestCase):
                 with closing(sqlite3.connect(path)) as connection:
                     connection.execute("CREATE TABLE users (checkin_time TEXT, checkout_time TEXT)")
                     connection.execute(
-                        "INSERT INTO users VALUES (date('now') || ' 10:00:00', 'Null')"
+                        "INSERT INTO users VALUES (?, 'Null')",
+                        (datetime.now().strftime("%Y-%m-%d 10:00:00"),),
                     )
                     connection.commit()
             stats = DashboardService(members, attendance, guests).load()

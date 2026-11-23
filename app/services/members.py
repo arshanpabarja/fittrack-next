@@ -1,4 +1,5 @@
 import logging
+import math
 import re
 
 from app.domain.dates import jalali_now, normalize_membership_datetime, validate_membership_datetime
@@ -18,8 +19,39 @@ class MemberService:
         self.api = api
         self.audit = audit
 
-    def list_members(self, search="", page=1, page_size=40):
-        return self.repository.list_page(search=search, page=page, page_size=page_size)
+    def list_members(self, search="", page=1, page_size=40, missing_face=False):
+        return self.repository.list_page(
+            search=search,
+            page=page,
+            page_size=page_size,
+            missing_face=bool(missing_face),
+        )
+
+    def missing_face_count(self):
+        return self.repository.missing_face_count()
+
+    def has_face(self, member_id):
+        return self.repository.has_face(member_id)
+
+    def replace_member_face(self, member_id, embedding, face_image):
+        try:
+            vector = [float(value) for value in embedding]
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValidationError("بردار چهره معتبر نیست؛ اسکن را دوباره انجام دهید.") from exc
+        if not vector or len(vector) > 4096 or not all(math.isfinite(value) for value in vector):
+            raise ValidationError("بردار چهره معتبر نیست؛ اسکن را دوباره انجام دهید.")
+        if not isinstance(face_image, (bytes, bytearray)) or not 100 <= len(face_image) <= 10_000_000:
+            raise ValidationError("تصویر چهره معتبر نیست؛ اسکن را دوباره انجام دهید.")
+        member = self.repository.replace_face(member_id, vector, bytes(face_image))
+        if self.audit:
+            self.audit.record(
+                "member_face_update",
+                entity_type="member",
+                entity_id=member_id,
+                summary=f"ثبت مجدد چهره {member.full_name}",
+                after={"face_registered": True},
+            )
+        return member
 
     def get_member(self, member_id):
         return self.repository.get(member_id)

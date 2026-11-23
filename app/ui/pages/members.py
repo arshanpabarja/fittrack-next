@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
 )
 
 from app.ui.workers import TaskWorker
+from app.ui.face_capture import FaceCaptureDialog
 from app.domain.membership import session_allowance
 from app.domain.dates import normalize_membership_datetime
 
@@ -31,11 +32,13 @@ class MemberDialog(QDialog):
     delete_requested = pyqtSignal()
     renew_requested = pyqtSignal(object, object)
     password_reset_requested = pyqtSignal(str, str)
+    face_capture_requested = pyqtSignal()
 
-    def __init__(self, member, parent=None, plans=()):
+    def __init__(self, member, parent=None, plans=(), face_registered=False):
         super().__init__(parent)
         self.member = member
         self.plans = tuple(plans)
+        self.face_registered = bool(face_registered)
         self.setWindowTitle("ویرایش عضو")
         self.setModal(True)
         self.resize(680, 780)
@@ -72,6 +75,17 @@ class MemberDialog(QDialog):
         self.session_status.setObjectName("membershipStatus")
         self.session_status.setWordWrap(True)
         layout.addWidget(self.session_status)
+
+        face_box = QHBoxLayout()
+        self.face_status = QLabel()
+        self.face_status.setObjectName("membershipStatus")
+        self.face_button = QPushButton()
+        self.face_button.setObjectName("secondaryButton")
+        self.face_button.clicked.connect(lambda: self.face_capture_requested.emit())
+        face_box.addWidget(self.face_status, 1)
+        face_box.addWidget(self.face_button)
+        layout.addLayout(face_box)
+        self._render_face_status()
 
         form = QFormLayout()
         form.setSpacing(12)
@@ -278,6 +292,31 @@ class MemberDialog(QDialog):
         self.password_button.setEnabled(True)
         self.password_button.setText("ثبت رمز جدید سایت")
 
+    def _render_face_status(self):
+        self.face_status.setText(
+            "چهره این عضو ثبت شده است."
+            if self.face_registered
+            else "چهره این عضو ثبت نشده است؛ برای ورود با دوربین آن را ثبت کنید."
+        )
+        self.face_button.setText(
+            "تعویض چهره" if self.face_registered else "ثبت چهره"
+        )
+
+    def face_saving(self):
+        self.face_button.setEnabled(False)
+        self.face_button.setText("در حال ذخیره…")
+
+    def face_failed(self, message):
+        self.error.setText(message)
+        self.error.show()
+        self.face_button.setEnabled(True)
+        self._render_face_status()
+
+    def face_succeeded(self):
+        self.face_registered = True
+        self.face_button.setEnabled(True)
+        self._render_face_status()
+
     def _confirm_delete(self):
         answer = QMessageBox.warning(
             self,
@@ -412,10 +451,19 @@ class RenewalDialog(QDialog):
 class MembersPage(QWidget):
     face_index_refresh_requested = pyqtSignal()
 
-    def __init__(self, service, pool: QThreadPool, plan_provider=None):
+    def __init__(
+        self,
+        service,
+        pool: QThreadPool,
+        plan_provider=None,
+        models_dir=None,
+        camera_indices=(0, 1, 2),
+    ):
         super().__init__()
         self.service = service
         self.plan_provider = plan_provider
+        self.models_dir = models_dir
+        self.camera_indices = tuple(camera_indices)
         self.pool = pool
         self.page = 1
         self.has_next = False
@@ -434,7 +482,7 @@ class MembersPage(QWidget):
         title_box = QVBoxLayout()
         title = QLabel("مدیریت اعضا")
         title.setObjectName("pageTitle")
-        subtitle = QLabel("جستجو سریع و ویرایش امن اطلاعات، بدون بارگذاری تصاویر چهره")
+        subtitle = QLabel("جستجو، ویرایش و ثبت مجدد چهره روی همان حساب عضو")
         subtitle.setObjectName("pageSubtitle")
         title_box.addWidget(title)
         title_box.addWidget(subtitle)
@@ -445,8 +493,14 @@ class MembersPage(QWidget):
         self.search.setFixedWidth(330)
         self.search.textChanged.connect(lambda: self.search_timer.start(350))
         self.search.returnPressed.connect(self._new_search)
+        self.face_filter = QComboBox()
+        self.face_filter.setMinimumWidth(190)
+        self.face_filter.addItem("همه اعضا", False)
+        self.face_filter.addItem("اعضای بدون چهره", True)
+        self.face_filter.currentIndexChanged.connect(lambda _: self._new_search())
         header.addLayout(title_box)
         header.addStretch()
+        header.addWidget(self.face_filter)
         header.addWidget(self.search)
         layout.addLayout(header)
 
@@ -528,17 +582,30 @@ class MembersPage(QWidget):
         self.notice.show()
         self._update_controls()
         worker = TaskWorker(
-            self.service.list_members,
+            self._list_context,
             self.search.text(),
             self.page,
-            40,
+            self.face_filter.currentData() is True,
         )
         worker.signals.succeeded.connect(self._render_page)
         worker.signals.failed.connect(self._load_failed)
         worker.signals.finished.connect(self._finish_load)
         self.pool.start(worker)
 
-    def _render_page(self, result):
+    def _list_context(self, search, page, missing_face):
+        return (
+            self.service.list_members(
+                search,
+                page,
+                40,
+                missing_face,
+            ),
+            self.service.missing_face_count(),
+        )
+
+    def _render_page(self, context):
+        result, missing_count = context
+        self.face_filter.setItemText(1, f"اعضای بدون چهره ({missing_count})")
         self.has_next = result.has_next
         self.member_ids = [member.id for member in result.items]
         self.table.setRowCount(len(result.items))
@@ -555,7 +622,12 @@ class MembersPage(QWidget):
                 item = QTableWidgetItem(value)
                 item.setTextAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight)
                 self.table.setItem(row, column, item)
-        self.notice.setText("عضوی با این مشخصات پیدا نشد." if not result.items else "")
+        empty_message = (
+            "همه اعضا چهره ثبت‌شده دارند."
+            if self.face_filter.currentData() is True and not self.search.text().strip()
+            else "عضوی با این مشخصات پیدا نشد."
+        )
+        self.notice.setText(empty_message if not result.items else "")
         self.notice.setVisible(not result.items)
         self.page_label.setText(f"صفحه {result.page}")
 
@@ -590,11 +662,16 @@ class MembersPage(QWidget):
     def _member_context(self, member_id):
         member = self.service.get_member(member_id)
         plans = self.plan_provider.list_plans() if self.plan_provider else ()
-        return member, plans
+        return member, plans, self.service.has_face(member_id)
 
     def _open_dialog(self, context):
-        member, plans = context
-        dialog = MemberDialog(member, self, plans=plans)
+        member, plans, face_registered = context
+        dialog = MemberDialog(
+            member,
+            self,
+            plans=plans,
+            face_registered=face_registered,
+        )
         dialog.save_requested.connect(
             lambda values: self._save_member(dialog, member.id, values)
         )
@@ -611,7 +688,54 @@ class MembersPage(QWidget):
                 dialog, member.id, password, confirmation
             )
         )
+        dialog.face_capture_requested.connect(
+            lambda: self._capture_member_face(dialog, member.id)
+        )
         dialog.exec()
+
+    def _capture_member_face(self, member_dialog, member_id):
+        if self.models_dir is None:
+            member_dialog.face_failed("مدل‌های تشخیص چهره در دسترس نیستند.")
+            return
+        capture = FaceCaptureDialog(
+            self.models_dir,
+            camera_indices=self.camera_indices,
+            parent=member_dialog,
+            auto_capture=True,
+            capture_delay=3,
+        )
+        capture.captured.connect(
+            lambda embedding, image: self._save_member_face(
+                member_dialog, member_id, embedding, image
+            )
+        )
+        capture.exec()
+
+    def _save_member_face(self, dialog, member_id, embedding, image):
+        dialog.face_saving()
+        worker = TaskWorker(
+            self.service.replace_member_face,
+            member_id,
+            embedding,
+            image,
+        )
+        worker.signals.succeeded.connect(
+            lambda member: self._member_face_saved(dialog, member)
+        )
+        worker.signals.failed.connect(dialog.face_failed)
+        self.pool.start(worker)
+
+    def _member_face_saved(self, dialog, member):
+        dialog.face_succeeded()
+        dialog.accept()
+        self.face_index_refresh_requested.emit()
+        QMessageBox.information(
+            self,
+            "چهره ثبت شد",
+            f"چهره {member.full_name} با موفقیت روی همان حساب ذخیره شد.",
+        )
+        self.busy = False
+        self.load()
 
     def _save_member(self, dialog, member_id, values):
         worker = TaskWorker(self.service.update_member, member_id, values)

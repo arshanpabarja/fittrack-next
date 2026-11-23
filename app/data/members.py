@@ -32,19 +32,24 @@ class MembersRepository:
             signup_time=row["signup_time"] or "",
         )
 
-    def list_page(self, *, search="", page=1, page_size=40):
+    def list_page(self, *, search="", page=1, page_size=40, missing_face=False):
         page = max(1, int(page))
         page_size = min(100, max(10, int(page_size)))
         query = search.strip()
         parameters = []
-        where = ""
+        conditions = []
         if query:
-            where = """
-                WHERE first_name LIKE ? OR last_name LIKE ?
-                   OR mobile LIKE ? OR national_id LIKE ?
-            """
+            conditions.append(
+                "(first_name LIKE ? OR last_name LIKE ? OR mobile LIKE ? OR national_id LIKE ?)"
+            )
             token = f"%{query}%"
             parameters.extend([token, token, token, token])
+        if missing_face:
+            conditions.append(
+                "(embedding IS NULL OR TRIM(embedding) = '' "
+                "OR face_image IS NULL OR length(face_image) = 0)"
+            )
+        where = " WHERE " + " AND ".join(conditions) if conditions else ""
         parameters.extend([page_size + 1, (page - 1) * page_size])
         sql = f"""
             SELECT {SUMMARY_COLUMNS}
@@ -57,6 +62,41 @@ class MembersRepository:
             rows = connection.execute(sql, parameters).fetchall()
         items = tuple(self._summary(row) for row in rows[:page_size])
         return MemberPage(items, page, page_size, len(rows) > page_size)
+
+    def missing_face_count(self):
+        with self.database.connect(readonly=True) as connection:
+            return int(connection.execute(
+                """
+                SELECT COUNT(*) FROM users
+                WHERE embedding IS NULL OR TRIM(embedding) = ''
+                   OR face_image IS NULL OR length(face_image) = 0
+                """
+            ).fetchone()[0])
+
+    def has_face(self, member_id):
+        with self.database.connect(readonly=True) as connection:
+            row = connection.execute(
+                """
+                SELECT embedding IS NOT NULL AND TRIM(embedding) != ''
+                       AND face_image IS NOT NULL AND length(face_image) > 0
+                FROM users WHERE id = ?
+                """,
+                (int(member_id),),
+            ).fetchone()
+        if not row:
+            raise RecordNotFound("عضو موردنظر پیدا نشد.")
+        return bool(row[0])
+
+    def replace_face(self, member_id, embedding, face_image):
+        with self.database.connect() as connection:
+            cursor = connection.execute(
+                "UPDATE users SET embedding = ?, face_image = ? WHERE id = ?",
+                (json.dumps(embedding, separators=(",", ":")), bytes(face_image), int(member_id)),
+            )
+            if cursor.rowcount != 1:
+                raise RecordNotFound("عضو موردنظر پیدا نشد.")
+            connection.commit()
+        return self.get(member_id)
 
     def get(self, member_id):
         sql = f"""

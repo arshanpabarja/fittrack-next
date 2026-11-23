@@ -8,6 +8,7 @@ ACTION_LABELS = {
     "manager_login_failed": "ورود ناموفق",
     "manager_logout": "خروج مدیر",
     "member_update": "ویرایش عضو",
+    "member_face_update": "ثبت مجدد چهره عضو",
     "member_delete": "حذف عضو",
     "membership_renewal": "تمدید عضویت",
     "plan_create": "ساخت پلن",

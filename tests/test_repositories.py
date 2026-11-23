@@ -1,4 +1,5 @@
 import hashlib
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -10,10 +11,12 @@ from app.domain.dates import jalali_now
 from app.data.manager import ManagerRepository
 from app.data.members import MembersRepository
 from app.data.memberships import MembershipRepository
+from app.data.audit import AuditRepository
 from app.domain.models import PaymentReceipt
 from app.domain.membership import remaining_sessions, session_allowance
 from app.services.auth import AuthService
 from app.services.members import MemberService
+from app.services.audit import AuditService
 from app.domain.errors import ValidationError
 
 
@@ -102,6 +105,55 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(row[1], "09120000001")
         self.assertEqual(row[2], "[1,2]")
         self.assertEqual(row[3], b"face-a")
+
+    def test_missing_face_list_and_face_replacement_preserve_member(self):
+        repository = MembersRepository(self.members_path)
+        with closing(sqlite3.connect(self.members_path)) as connection:
+            connection.execute(
+                """
+                INSERT INTO users (
+                    first_name, last_name, mobile, gender, plan, signup_time,
+                    embedding, face_image
+                ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)
+                """,
+                ("مینا", "نمونه", "09120000003", "زن", "بدنسازی", "2026-11-24"),
+            )
+            connection.commit()
+        missing = repository.list_page(missing_face=True, page_size=10)
+        self.assertEqual([member.mobile for member in missing.items], ["09120000003"])
+        self.assertEqual(repository.missing_face_count(), 1)
+        self.assertFalse(repository.has_face(missing.items[0].id))
+
+        audit = AuditService(AuditRepository(Path(self.temp.name) / "audit.db"))
+        service = MemberService(repository, audit=audit)
+        updated = service.replace_member_face(
+            missing.items[0].id,
+            [0.25, -0.5, 1.0],
+            b"jpeg" * 50,
+        )
+
+        self.assertEqual(updated.mobile, "09120000003")
+        self.assertTrue(repository.has_face(updated.id))
+        self.assertEqual(repository.missing_face_count(), 0)
+        self.assertEqual(len(repository.list_page(missing_face=True).items), 0)
+        activity = audit.list_activity(action="member_face_update")
+        self.assertEqual(len(activity), 1)
+        self.assertNotIn("embedding", activity[0]["after_json"])
+        with closing(sqlite3.connect(self.members_path)) as connection:
+            row = connection.execute(
+                "SELECT embedding, face_image, plan FROM users WHERE id=?",
+                (updated.id,),
+            ).fetchone()
+        self.assertEqual(json.loads(row[0]), [0.25, -0.5, 1.0])
+        self.assertEqual(row[1], b"jpeg" * 50)
+        self.assertEqual(row[2], "بدنسازی")
+
+    def test_invalid_replacement_face_is_rejected(self):
+        service = MemberService(MembersRepository(self.members_path))
+        with self.assertRaises(ValidationError):
+            service.replace_member_face(1, [float("nan")], b"jpeg" * 50)
+        with self.assertRaises(ValidationError):
+            service.replace_member_face(1, [0.1, 0.2], b"short")
 
     def test_invalid_mobile_is_rejected_before_database_write(self):
         service = MemberService(MembersRepository(self.members_path))

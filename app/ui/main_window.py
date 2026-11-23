@@ -111,6 +111,8 @@ class MainWindow(QMainWindow):
             self.services.members,
             self.pool,
             self.services.walk_in,
+            self.settings.project_root / "models",
+            self.services.camera_indices,
         )
         members.face_index_refresh_requested.connect(self._refresh_face_index)
         self._register("members", members)
