@@ -139,6 +139,7 @@ def build_services(settings, telemetry_repository=None):
             members_repository,
             SimulatedAccessController(),
             membership_repository,
+            audit_service,
         ),
         reports=ReportsService(attendance_repository),
         preferences=preferences_service,

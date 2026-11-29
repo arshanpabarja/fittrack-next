@@ -80,7 +80,9 @@ def _backup_data(runtime, destination):
             target = destination / folder / source.name
             if source.is_file() and source.suffix.lower() in {".db", ".sqlite", ".sqlite3"}:
                 _backup_sqlite(source, target)
-            elif source.is_file() and source.name in {"plans.json", "activation.lic"}:
+            elif source.is_file() and source.name in {
+                "plans.json", "activation.lic", "cloud-config.json"
+            }:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, target)
     plans = runtime / "database" / "plans.json"

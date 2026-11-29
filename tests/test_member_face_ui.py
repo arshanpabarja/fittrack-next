@@ -42,6 +42,17 @@ class MemberFaceUiTests(unittest.TestCase):
         self.assertIn("ثبت شده", dialog.face_status.text())
         dialog.close()
 
+    def test_dialog_offers_manual_check_in_for_selected_member(self):
+        dialog = MemberDialog(self.member(), face_registered=True)
+        requests = []
+        dialog.manual_check_in_requested.connect(lambda: requests.append(True))
+
+        self.assertEqual(dialog.manual_check_in_button.text(), "ثبت ورود دستی")
+        dialog.manual_check_in_button.click()
+
+        self.assertEqual(requests, [True])
+        dialog.close()
+
 
 if __name__ == "__main__":
     unittest.main()

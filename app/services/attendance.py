@@ -5,7 +5,7 @@ from datetime import datetime
 from app.domain.dates import normalize_membership_datetime, membership_expired
 from app.domain.errors import FitTrackError, MembershipExpired
 from app.domain.membership import remaining_sessions, session_allowance
-from app.domain.models import AttendanceResult
+from app.domain.models import AttendanceResult, RecognizedMember
 
 
 class AttendanceService:
@@ -16,12 +16,14 @@ class AttendanceService:
         members_repository,
         access_controller,
         membership_repository=None,
+        audit=None,
     ):
         self.face_index = face_index
         self.repository = repository
         self.members_repository = members_repository
         self.access_controller = access_controller
         self.membership_repository = membership_repository
+        self.audit = audit
 
     def refresh_faces(self):
         return self.face_index.refresh()
@@ -31,8 +33,27 @@ class AttendanceService:
         return self.members_repository.get(matched.id)
 
     def check_in(self, embedding):
-        member = self.face_index.match(embedding)
-        current = self.members_repository.get(member.id)
+        matched = self.face_index.match(embedding)
+        return self._check_in_member(matched.id, matched)
+
+    def manual_check_in(self, member_id):
+        result = self._check_in_member(member_id)
+        if self.audit:
+            self.audit.record(
+                "manual_check_in",
+                entity_type="member",
+                entity_id=result.member.id,
+                summary=f"ثبت ورود دستی {result.member.full_name}",
+                after={
+                    "checked_in_at": result.occurred_at,
+                    "locker_id": result.locker_id,
+                    "remaining_sessions": result.member.remaining_sessions,
+                },
+            )
+        return result
+
+    def _check_in_member(self, member_id, matched=None):
+        current = self.members_repository.get(member_id)
         try:
             expired = membership_expired(current.signup_time)
         except ValueError as exc:
@@ -45,14 +66,25 @@ class AttendanceService:
             or self.membership_repository.grace_started_at(current.id)
         ):
             raise MembershipExpired(current.id)
-        member = replace(
-            member,
-            full_name=current.full_name,
-            mobile=current.mobile,
-            plan=current.plan,
-            used_sessions=current.used_sessions,
-            signup_time=current.signup_time,
-        )
+        if matched is None:
+            member = RecognizedMember(
+                id=current.id,
+                full_name=current.full_name,
+                mobile=current.mobile,
+                plan=current.plan,
+                used_sessions=current.used_sessions,
+                similarity=1.0,
+                signup_time=current.signup_time,
+            )
+        else:
+            member = replace(
+                matched,
+                full_name=current.full_name,
+                mobile=current.mobile,
+                plan=current.plan,
+                used_sessions=current.used_sessions,
+                signup_time=current.signup_time,
+            )
         if not expired and remaining_before is not None and remaining_before <= -5:
             raise FitTrackError(
                 "پنج جلسه مهلت این عضو تمام شده است. ابتدا عضویت او را تمدید کنید."

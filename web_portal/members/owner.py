@@ -242,7 +242,7 @@ def activity(request):
 @require_http_methods(['GET'])
 def member_attendance(request, member_id):
     from .attendance_reports import attendance_report
-    period = request.GET.get('period', 'all')
+    period = request.GET.get('period', 'month')
     if period not in {'today', 'month', 'all'}:
         return error('بازه معتبر نیست.')
     try:

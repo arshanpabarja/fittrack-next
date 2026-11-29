@@ -4,7 +4,7 @@ import unittest
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.data.attendance import AttendanceRepository
 from app.data.members import MembersRepository
@@ -103,6 +103,22 @@ class AttendanceTests(unittest.TestCase):
         with self.assertRaises(FitTrackError):
             self.service.check_in([1, 0])
         self.assertEqual(self.attendance.summary()["inside"], 1)
+
+    def test_manual_check_in_uses_same_rules_and_records_manager_audit(self):
+        audit = Mock()
+        self.service.audit = audit
+
+        result = self.service.manual_check_in(1)
+
+        self.assertEqual(result.member.mobile, "09120000001")
+        self.assertEqual(result.locker_id, 1)
+        self.assertEqual(self.members.get(1).used_sessions, 1)
+        self.assertEqual(self.access.events, [("entry", 1)])
+        audit.record.assert_called_once()
+        self.assertEqual(audit.record.call_args.args[0], "manual_check_in")
+        self.assertEqual(audit.record.call_args.kwargs["entity_id"], 1)
+        with self.assertRaises(FitTrackError):
+            self.service.manual_check_in(1)
 
     def test_unknown_face_is_rejected(self):
         with self.assertRaises(FitTrackError):

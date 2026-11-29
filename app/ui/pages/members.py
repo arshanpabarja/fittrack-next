@@ -33,6 +33,7 @@ class MemberDialog(QDialog):
     renew_requested = pyqtSignal(object, object)
     password_reset_requested = pyqtSignal(str, str)
     face_capture_requested = pyqtSignal()
+    manual_check_in_requested = pyqtSignal()
 
     def __init__(self, member, parent=None, plans=(), face_registered=False):
         super().__init__(parent)
@@ -86,6 +87,16 @@ class MemberDialog(QDialog):
         face_box.addWidget(self.face_button)
         layout.addLayout(face_box)
         self._render_face_status()
+
+        self.manual_check_in_button = QPushButton("ثبت ورود دستی")
+        self.manual_check_in_button.setObjectName("secondaryButton")
+        self.manual_check_in_button.setToolTip(
+            "ورود این عضو را بدون اسکن چهره و با همان کنترل‌های ورود عادی ثبت می‌کند."
+        )
+        self.manual_check_in_button.clicked.connect(
+            lambda: self.manual_check_in_requested.emit()
+        )
+        layout.addWidget(self.manual_check_in_button)
 
         form = QFormLayout()
         form.setSpacing(12)
@@ -317,6 +328,17 @@ class MemberDialog(QDialog):
         self.face_button.setEnabled(True)
         self._render_face_status()
 
+    def manual_check_in_saving(self):
+        self.error.hide()
+        self.manual_check_in_button.setEnabled(False)
+        self.manual_check_in_button.setText("در حال ثبت ورود…")
+
+    def manual_check_in_failed(self, message):
+        self.error.setText(message)
+        self.error.show()
+        self.manual_check_in_button.setEnabled(True)
+        self.manual_check_in_button.setText("ثبت ورود دستی")
+
     def _confirm_delete(self):
         answer = QMessageBox.warning(
             self,
@@ -450,6 +472,7 @@ class RenewalDialog(QDialog):
 
 class MembersPage(QWidget):
     face_index_refresh_requested = pyqtSignal()
+    attendance_recorded = pyqtSignal()
 
     def __init__(
         self,
@@ -458,12 +481,14 @@ class MembersPage(QWidget):
         plan_provider=None,
         models_dir=None,
         camera_indices=(0, 1, 2),
+        attendance_service=None,
     ):
         super().__init__()
         self.service = service
         self.plan_provider = plan_provider
         self.models_dir = models_dir
         self.camera_indices = tuple(camera_indices)
+        self.attendance_service = attendance_service
         self.pool = pool
         self.page = 1
         self.has_next = False
@@ -691,7 +716,44 @@ class MembersPage(QWidget):
         dialog.face_capture_requested.connect(
             lambda: self._capture_member_face(dialog, member.id)
         )
+        dialog.manual_check_in_requested.connect(
+            lambda: self._confirm_manual_check_in(dialog, member)
+        )
+        dialog.manual_check_in_button.setVisible(self.attendance_service is not None)
         dialog.exec()
+
+    def _confirm_manual_check_in(self, dialog, member):
+        answer = QMessageBox.question(
+            dialog,
+            "ثبت ورود دستی",
+            f"ورود «{member.full_name}» بدون اسکن چهره ثبت شود؟\n"
+            "یک جلسه کسر و یک کمد به عضو اختصاص داده می‌شود.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        dialog.manual_check_in_saving()
+        worker = TaskWorker(self.attendance_service.manual_check_in, member.id)
+        worker.signals.succeeded.connect(
+            lambda result: self._manual_check_in_succeeded(dialog, result)
+        )
+        worker.signals.failed.connect(dialog.manual_check_in_failed)
+        self.pool.start(worker)
+
+    def _manual_check_in_succeeded(self, dialog, result):
+        dialog.accept()
+        self.attendance_recorded.emit()
+        remaining = result.member.remaining_sessions
+        remaining_text = "نامشخص" if remaining is None else str(remaining)
+        QMessageBox.information(
+            self,
+            "ورود ثبت شد",
+            f"ورود دستی {result.member.full_name} با موفقیت ثبت شد.\n"
+            f"شماره کمد: {result.locker_id or '—'}\n"
+            f"جلسات باقی‌مانده: {remaining_text}\n"
+            "این ورود در همگام‌سازی بعدی روی سایت نیز ثبت می‌شود.",
+        )
 
     def _capture_member_face(self, member_dialog, member_id):
         if self.models_dir is None:

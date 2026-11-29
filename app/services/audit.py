@@ -9,6 +9,7 @@ ACTION_LABELS = {
     "manager_logout": "خروج مدیر",
     "member_update": "ویرایش عضو",
     "member_face_update": "ثبت مجدد چهره عضو",
+    "manual_check_in": "ثبت ورود دستی عضو",
     "member_delete": "حذف عضو",
     "membership_renewal": "تمدید عضویت",
     "plan_create": "ساخت پلن",

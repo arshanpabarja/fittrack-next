@@ -7,8 +7,10 @@ from pathlib import Path
 from unittest.mock import Mock
 
 from app.data.attendance import AttendanceRepository
+from app.data.enrollments import EnrollmentRepository
 from app.data.memberships import MembershipRepository
 from app.domain.models import SignupPlan
+from app.integrations.django_api import DjangoApiError
 from app.services.cloud_sync import CloudSyncService
 from tests.test_repositories import MEMBERS_SCHEMA
 
@@ -110,3 +112,30 @@ class CloudQueueTests(unittest.TestCase):
         ] for body in bodies))
         with closing(sqlite3.connect(self.state.with_name('cloud_sync.db'))) as conn:
             self.assertEqual(conn.execute('SELECT COUNT(*) FROM command_results').fetchone()[0], 0)
+
+    def test_terminal_activation_conflict_is_preserved_without_endless_retry(self):
+        workflows = EnrollmentRepository(self.state)
+        with closing(sqlite3.connect(self.state)) as connection:
+            connection.execute(
+                """
+                INSERT INTO enrollment_workflows(
+                    application_id, application_json, status, paid_amount,
+                    legacy_member_id
+                ) VALUES (5, '{}', 'member_created', 2800000, 535)
+                """
+            )
+            connection.commit()
+        self.api.activate.side_effect = DjangoApiError(
+            'این درخواست قبلاً تعیین تکلیف شده است.', status_code=409
+        )
+        service = CloudSyncService(
+            self.api, self.members, self.state, self.plans, 'test-gym', workflows
+        )
+
+        service.run()
+        service.run()
+
+        state = workflows.get(5)
+        self.assertEqual(state.status, 'activation_conflict')
+        self.assertIn('قبلاً تعیین تکلیف', state.last_error)
+        self.api.activate.assert_called_once_with(5, 535, 2800000)

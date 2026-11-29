@@ -113,6 +113,7 @@ class MainWindow(QMainWindow):
             self.services.walk_in,
             self.settings.project_root / "models",
             self.services.camera_indices,
+            attendance_service=self.services.attendance,
         )
         members.face_index_refresh_requested.connect(self._refresh_face_index)
         self._register("members", members)
@@ -134,6 +135,7 @@ class MainWindow(QMainWindow):
             self.services.walk_in,
         )
         attendance.completed.connect(self._attendance_completed)
+        members.attendance_recorded.connect(self._attendance_state_changed)
         self._register("attendance", attendance)
         self._register("reports", ReportsPage(self.services.reports, self.pool))
         self._register("audit", ManagerAuditPage(self.services.audit, self.pool))
@@ -238,6 +240,10 @@ class MainWindow(QMainWindow):
         if count:
             self.pages["dashboard"].loaded = False
             self.pages["attendance"].refresh_summary()
+
+    def _attendance_state_changed(self):
+        self.pages["dashboard"].loaded = False
+        self.pages["attendance"].refresh_summary()
 
     def _refresh_face_index(self):
         self.pool.start(TaskWorker(self.services.attendance.refresh_faces))

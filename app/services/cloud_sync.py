@@ -184,6 +184,12 @@ class CloudSyncService:
                 return count
             if self.workflows:
                 for row in self._read(self.state_path, "SELECT application_id,legacy_member_id,paid_amount FROM enrollment_workflows WHERE status='member_created'"):
-                    self.api.activate(row['application_id'], row['legacy_member_id'], row['paid_amount'])
+                    try:
+                        self.api.activate(row['application_id'], row['legacy_member_id'], row['paid_amount'])
+                    except Exception as exc:
+                        if getattr(exc, 'status_code', None) == 409:
+                            self.workflows.mark_activation_conflict(row['application_id'], exc)
+                            continue
+                        raise
                     self.workflows.mark_activated(row['application_id'])
             return count

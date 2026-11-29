@@ -12,7 +12,9 @@ from app.domain.models import CoachAccount, MembershipApplication, SignupPlan
 
 
 class DjangoApiError(FitTrackError):
-    pass
+    def __init__(self, message, status_code=None):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def _ca_bundle_path():
@@ -57,7 +59,7 @@ class DjangoApiClient:
                 message = data.get("message") or str(exc)
             except Exception:
                 message = str(exc)
-            raise DjangoApiError(message) from exc
+            raise DjangoApiError(message, status_code=exc.code) from exc
         except (URLError, TimeoutError, OSError) as exc:
             reason = exc.reason if isinstance(exc, URLError) else exc
             if isinstance(reason, ssl.SSLCertVerificationError):

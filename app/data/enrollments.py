@@ -131,6 +131,20 @@ class EnrollmentRepository:
             connection.commit()
         return self.get(application_id)
 
+    def mark_activation_conflict(self, application_id, message):
+        with self.database.connect() as connection:
+            connection.execute(
+                """
+                UPDATE enrollment_workflows
+                SET status = 'activation_conflict', last_error = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE application_id = ? AND status = 'member_created'
+                """,
+                (str(message)[:1000], int(application_id)),
+            )
+            connection.commit()
+        return self.get(application_id)
+
     def mark_error(self, application_id, message):
         with self.database.connect() as connection:
             connection.execute(
