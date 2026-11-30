@@ -108,16 +108,25 @@ def validate_membership_datetime(value):
 
 
 def membership_expires_at(value):
-    """One Jalali calendar month, expiring at the start of the end date."""
+    """One Jalali calendar month, including the complete matching end date."""
     match = DATE_TIME_RE.fullmatch(validate_membership_datetime(value))
     year, month, day = map(int, match.group(1, 2, 3))
     year, month = (year + 1, 1) if month == 12 else (year, month + 1)
     while day > 0:
         try:
-            return validate_membership_datetime(f'{year:04d}-{month:02d}-{day:02d} 00:00:00')
+            validate_membership_datetime(f'{year:04d}-{month:02d}-{day:02d} 00:00:00')
+            break
         except ValueError:
             day -= 1
-    raise ValueError('Invalid membership date')
+    if day <= 0:
+        raise ValueError('Invalid membership date')
+    try:
+        return validate_membership_datetime(
+            f'{year:04d}-{month:02d}-{day + 1:02d} 00:00:00'
+        )
+    except ValueError:
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+        return validate_membership_datetime(f'{year:04d}-{month:02d}-01 00:00:00')
 
 
 def membership_expired(value, now=None):

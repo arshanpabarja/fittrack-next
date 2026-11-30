@@ -35,7 +35,7 @@ class ExpiryUiTests(unittest.TestCase):
             worker.run()
         self.assertEqual(received, [error])
 
-    @patch('app.domain.dates.jalali_now', return_value='1405-07-01 10:00:00')
+    @patch('app.domain.dates.jalali_now', return_value='1405-07-02 10:00:00')
     def test_expired_details_show_expiry_instead_of_unused_sessions(self, clock):
         dialog = MemberInfoDialog(ExpiryTests().member(2))
         labels = [label.text() for label in dialog.findChildren(QLabel)]

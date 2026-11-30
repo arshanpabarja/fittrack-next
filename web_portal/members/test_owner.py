@@ -125,8 +125,8 @@ class OwnerTests(TestCase):
         self.assertEqual(data['metrics']['expired'], 1)
         self.assertEqual(data['metrics']['debt'], 250)
         detail = next(m for m in data['members'] if m['key'] == f'web:{self.member.id}')
-        self.assertEqual(detail['expiresAt'], '2026-10-10')
-        self.assertEqual(detail['daysLeft'], 6)
+        self.assertEqual(detail['expiresAt'], '2026-10-11')
+        self.assertEqual(detail['daysLeft'], 7)
         self.assertNotIn(b'SECRET', response.content)
         self.assertNotIn(b'PRIVATE', response.content)
 

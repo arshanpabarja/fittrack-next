@@ -21,7 +21,7 @@ from django.test import Client
 from django.core.checks import run_checks
 from members.models import User
 from app.domain.dates import membership_expires_at
-assert membership_expires_at('1405-07-01').startswith('1405-08-01')
+assert membership_expires_at('1405-07-01').startswith('1405-08-02')
 assert settings.DEBUG is False
 assert settings.SESSION_COOKIE_SECURE and settings.CSRF_COOKIE_SECURE
 assert settings.SECURE_SSL_REDIRECT and settings.SECURE_HSTS_SECONDS > 0
