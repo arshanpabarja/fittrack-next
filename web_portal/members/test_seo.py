@@ -99,7 +99,7 @@ class PublicSearchTests(SimpleTestCase):
         self.assertIn('noindex', (PUBLIC_ROOT / 'dashboard.html').read_text(encoding='utf-8'))
 
     def test_root_verification_file_is_empty(self):
-        response = self.client.get('/251322556.txt')
+        response = self.client.get('/۲۵۱۳۲۲۵۵۶.txt')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response['Content-Type'], 'text/plain; charset=utf-8')
         self.assertEqual(b''.join(response.streaming_content), b'')

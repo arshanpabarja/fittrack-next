@@ -5,7 +5,7 @@ from . import views, owner, sync, coaching, member_panel, password_reset, teleme
 
 
 urlpatterns = [
-    path('251322556.txt', views.public_file, {'name': '251322556.txt', 'content_type': 'text/plain; charset=utf-8'}),
+    path('۲۵۱۳۲۲۵۵۶.txt', views.public_file, {'name': '۲۵۱۳۲۲۵۵۶.txt', 'content_type': 'text/plain; charset=utf-8'}),
     path('robots.txt', views.public_file, {'name': 'robots.txt', 'content_type': 'text/plain; charset=utf-8'}),
     path('sitemap.xml', views.public_file, {'name': 'sitemap.xml', 'content_type': 'application/xml; charset=utf-8'}),
     path('api/desktop/sync', sync.sync_api),
