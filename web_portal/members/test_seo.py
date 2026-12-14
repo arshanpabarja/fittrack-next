@@ -110,7 +110,12 @@ class PublicSearchTests(SimpleTestCase):
         self.assertEqual(terms.status_code, 200)
         self.assertEqual(contact.status_code, 200)
         self.assertContains(terms, 'قوانین و مقررات')
-        self.assertContains(contact, '۰۲۱ ۴۴۶۵ ۶۱۹۸')
+        self.assertContains(terms, 'همراه داشتن کارت در تمامی جلسات الزامی است')
+        self.assertContains(terms, 'تخفیف‌های مناسبتی یا پیش‌بینی‌شده در مجموعه')
+        self.assertEqual(terms.content.decode('utf-8').count('<section><span>'), 16)
+        self.assertContains(contact, '۰۲۱ ۴۴۶۵ ۶۲۰۹')
+        self.assertContains(contact, '۰۸:۰۰ تا ۲۳:۰۰')
+        self.assertContains(contact, 'جمعه‌ها تک‌جلسه محاسبه می‌شود')
         self.assertContains(contact, 'info@lifeboxgym.com')
         self.assertRedirects(self.client.get('/terms.html'), '/terms', status_code=301)
         self.assertRedirects(self.client.get('/contact.html'), '/contact', status_code=301)
@@ -120,6 +125,8 @@ class PublicSearchTests(SimpleTestCase):
                 content = self.client.get(path).content.decode('utf-8')
                 self.assertIn('href="/contact"', content)
                 self.assertIn('href="/terms"', content)
+                self.assertIn('FUypMPJNJULnE5L864QZ', content)
+                self.assertIn('referrerpolicy="origin"', content)
 
         login = self.client.get('/login').content.decode('utf-8')
         signup = self.client.get('/signup').content.decode('utf-8')
@@ -137,13 +144,13 @@ class PublicSearchTests(SimpleTestCase):
         self.assertEqual(website['url'], ORIGIN + '/')
         self.assertEqual(club['@type'], 'HealthClub')
         self.assertEqual(club['url'], ORIGIN + '/')
-        self.assertEqual(club['telephone'], '+982144656198')
-        self.assertIn('tel:02144656198', content)
+        self.assertEqual(club['telephone'], '+982144656209')
+        self.assertIn('tel:02144656209', content)
         self.assertIn(club['address']['streetAddress'], content)
         self.assertEqual(club['address']['addressCountry'], 'IR')
         hours = club['openingHoursSpecification'][0]
-        self.assertEqual(hours['dayOfWeek'], ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'])
-        self.assertEqual((hours['opens'], hours['closes']), ('06:30', '23:00'))
+        self.assertEqual(hours['dayOfWeek'], ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'])
+        self.assertEqual((hours['opens'], hours['closes']), ('08:00', '23:00'))
         self.assertNotIn('review', club)
         self.assertNotIn('aggregateRating', club)
         for image in club['image'] + [club['logo']]:
@@ -154,6 +161,12 @@ class PublicSearchTests(SimpleTestCase):
             with self.subTest(path=path):
                 page = self.page(path)
                 for image in page.images:
+                    parsed_source = urlparse(image['src'])
+                    if parsed_source.scheme in {'http', 'https'}:
+                        self.assertEqual(parsed_source.scheme, 'https')
+                        self.assertEqual(parsed_source.netloc, 'trustseal.enamad.ir')
+                        self.assertEqual(image.get('referrerpolicy'), 'origin')
+                        continue
                     self.assertTrue((PUBLIC_ROOT / image['src']).is_file())
                     if image['src'].endswith('.webp'):
                         self.assertIn('width', image)

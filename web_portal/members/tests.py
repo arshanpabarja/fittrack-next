@@ -30,7 +30,7 @@ class PublicSitePageTests(TestCase):
                 content = response.content.decode("utf-8")
                 for expected in expected_texts:
                     self.assertIn(expected, content)
-                self.assertIn("02144656198", content)
+                self.assertIn("02144656209", content)
 
     def test_legacy_html_urls_redirect_to_clean_paths(self):
         response = self.client.get('/coaches.html?from=old')
