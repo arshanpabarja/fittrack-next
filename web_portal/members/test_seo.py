@@ -13,7 +13,7 @@ from django.test import SimpleTestCase
 
 PUBLIC_ROOT = settings.BASE_DIR.parent / 'lifebox-landing'
 ORIGIN = 'https://lifeboxgym.com'
-PUBLIC_PATHS = ('/', '/bodybuilding', '/calisthenics', '/functional', '/coaches')
+PUBLIC_PATHS = ('/', '/bodybuilding', '/calisthenics', '/functional', '/coaches', '/contact', '/terms')
 
 
 class PageMetadata(HTMLParser):
@@ -103,6 +103,28 @@ class PublicSearchTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response['Content-Type'], 'text/plain; charset=utf-8')
         self.assertEqual(b''.join(response.streaming_content), b'')
+
+    def test_compliance_pages_and_links_are_public(self):
+        terms = self.client.get('/terms')
+        contact = self.client.get('/contact')
+        self.assertEqual(terms.status_code, 200)
+        self.assertEqual(contact.status_code, 200)
+        self.assertContains(terms, 'قوانین و مقررات')
+        self.assertContains(contact, '۰۲۱ ۴۴۶۵ ۶۱۹۸')
+        self.assertContains(contact, 'info@lifeboxgym.com')
+        self.assertRedirects(self.client.get('/terms.html'), '/terms', status_code=301)
+        self.assertRedirects(self.client.get('/contact.html'), '/contact', status_code=301)
+
+        for path in ('/', '/bodybuilding', '/calisthenics', '/functional', '/coaches', '/contact', '/terms'):
+            with self.subTest(path=path):
+                content = self.client.get(path).content.decode('utf-8')
+                self.assertIn('href="/contact"', content)
+                self.assertIn('href="/terms"', content)
+
+        login = self.client.get('/login').content.decode('utf-8')
+        signup = self.client.get('/signup').content.decode('utf-8')
+        self.assertIn('href="/terms"', login)
+        self.assertIn('href="/terms"', signup)
 
     def test_club_schema_uses_visible_business_details_and_real_images(self):
         response = self.client.get('/')

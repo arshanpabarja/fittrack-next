@@ -52,6 +52,8 @@ CLEAN_PAGE_ROUTES = {
     "/bodybuilding": "bodybuilding.html",
     "/calisthenics": "calisthenics.html",
     "/functional": "functional.html",
+    "/terms": "terms.html",
+    "/contact": "contact.html",
     "/login": "login.html",
     "/signup": "signup.html",
     "/pending": "pending.html",

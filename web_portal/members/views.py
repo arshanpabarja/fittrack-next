@@ -32,6 +32,8 @@ PUBLIC_PAGES = {
     "bodybuilding.html",
     "calisthenics.html",
     "functional.html",
+    "terms.html",
+    "contact.html",
     "login.html",
     "forgot-password.html",
     "signup.html",
