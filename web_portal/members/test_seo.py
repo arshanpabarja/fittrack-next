@@ -98,6 +98,12 @@ class PublicSearchTests(SimpleTestCase):
         self.assertRedirects(self.client.get('/dashboard'), '/login')
         self.assertIn('noindex', (PUBLIC_ROOT / 'dashboard.html').read_text(encoding='utf-8'))
 
+    def test_root_verification_file_is_empty(self):
+        response = self.client.get('/251322556.txt')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'text/plain; charset=utf-8')
+        self.assertEqual(b''.join(response.streaming_content), b'')
+
     def test_club_schema_uses_visible_business_details_and_real_images(self):
         response = self.client.get('/')
         content = response.content.decode('utf-8')
